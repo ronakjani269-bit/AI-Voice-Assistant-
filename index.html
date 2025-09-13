@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Tic Tac Toe AI with Voice</title>
+  <style>
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: linear-gradient(to bottom right, #f3e8ff, #e0e7ff, #dbeafe);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+    }
+    .game-container {
+      max-width: 500px;
+      width: 100%;
+      background: rgba(255,255,255,0.9);
+      backdrop-filter: blur(8px);
+      border-radius: 20px;
+      padding: 20px;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.15);
+      border: 1px solid #e5e7eb;
+    }
+    h1 {
+      text-align: center;
+      font-size: 2rem;
+      font-weight: bold;
+      color: #4338ca;
+    }
+    p {
+      text-align: center;
+      font-size: 14px;
+      color: #4b5563;
+    }
+    .board {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin: 20px 0;
+    }
+    .cell {
+      width: 100px;
+      height: 100px;
+      font-size: 2rem;
+      font-weight: bold;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 10px;
+      background: #fff;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    .cell:hover { background: #f3f4f6; }
+    .status {
+      text-align: center;
+      font-size: 18px;
+      font-weight: bold;
+      margin-bottom: 15px;
+    }
+    .controls {
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+      margin-bottom: 15px;
+      flex-wrap: wrap;
+    }
+    .controls label {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    button {
+      padding: 8px 14px;
+      border-radius: 6px;
+      border: 1px solid #cbd5e1;
+      background: #f3f4f6;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    button:hover { background: #e5e7eb; }
+    .voice-active {
+      background: #fee2e2;
+      border-color: #fca5a5;
+      color: #dc2626;
+    }
+    .voice-btn {
+      background: #e0e7ff;
+      color: #4338ca;
+      border-color: #c7d2fe;
+    }
+  </style>
+</head>
+<body>
+  <div class="game-container">
+    <h1>🎮 Tic Tac Toe AI (with Voice)</h1>
+    <p>Speak moves like <b>"top left"</b> or <b>"5"</b>. Say <b>"reset"</b> to restart.</p>
+
+    <div class="controls">
+      <label><input type="radio" name="player" value="X" checked> X (You)</label>
+      <label><input type="radio" name="player" value="O"> O (You)</label>
+      <button id="resetBtn">🔄 Reset</button>
+    </div>
+
+    <div class="board" id="board"></div>
+
+    <div id="status" class="status">X's turn</div>
+
+    <div class="controls">
+      <button id="voiceBtn" class="voice-btn">🎙 Speak Move</button>
+      <button id="stopBtn">⏹ Stop</button>
+    </div>
+  </div>
+
+<script>
+  const boardEl = document.getElementById("board");
+  const statusEl = document.getElementById("status");
+  const resetBtn = document.getElementById("resetBtn");
+  const voiceBtn = document.getElementById("voiceBtn");
+  const stopBtn = document.getElementById("stopBtn");
+
+  let board = Array(9).fill(null);
+  let humanPlayer = "X";
+  let aiPlayer = "O";
+  let currentTurn = "X";
+  let listening = false;
+  let recognition = null;
+  let synth = window.speechSynthesis;
+
+  const winningLines = [
+    [0,1,2],[3,4,5],[6,7,8],
+    [0,3,6],[1,4,7],[2,5,8],
+    [0,4,8],[2,4,6]
+  ];
+
+  function checkWinner(b) {
+    for (let [a,bx,c] of winningLines) {
+      if (b[a] && b[a]===b[bx] && b[a]===b[c]) return b[a];
+    }
+    if (b.every(cell => cell)) return "draw";
+    return null;
+  }
+
+  function availableMoves(b) {
+    return b.map((v,i)=> v===null?i:-1).filter(i=>i>=0);
+  }
+
+  function minimax(b, depth, isMax, ai, human) {
+    const winner = checkWinner(b);
+    if (winner===ai) return {score:10-depth, move:null};
+    if (winner===human) return {score:depth-10, move:null};
+    if (winner==="draw") return {score:0, move:null};
+
+    let moves = availableMoves(b);
+    let bestMove = null;
+    if (isMax) {
+      let bestScore = -Infinity;
+      for (let m of moves) {
+        b[m] = ai;
+        let res = minimax(b, depth+1, false, ai, human);
+        b[m] = null;
+        if (res.score>bestScore) { bestScore=res.score; bestMove=m; }
+      }
+      return {score:bestScore, move:bestMove};
+    } else {
+      let bestScore = Infinity;
+      for (let m of moves) {
+        b[m] = human;
+        let res = minimax(b, depth+1, true, ai, human);
+        b[m] = null;
+        if (res.score<bestScore) { bestScore=res.score; bestMove=m; }
+      }
+      return {score:bestScore, move:bestMove};
+    }
+  }
+
+  function renderBoard() {
+    boardEl.innerHTML = "";
+    board.forEach((val,i)=>{
+      let cell=document.createElement("button");
+      cell.className="cell";
+      cell.textContent=val?val:"";
+      cell.onclick=()=>humanMove(i);
+      boardEl.appendChild(cell);
+    });
+    updateStatus();
+  }
+
+  function updateStatus() {
+    let winner=checkWinner(board);
+    if (winner==="draw") statusEl.textContent="It's a draw 😐";
+    else if (winner) statusEl.textContent=`${winner} wins! 🎉`;
+    else statusEl.textContent=`${currentTurn}'s turn`;
+  }
+
+  function resetBoard(start="X") {
+    board=Array(9).fill(null);
+    currentTurn=start;
+    renderBoard();
+  }
+
+  function humanMove(i) {
+    if (board[i] || checkWinner(board)) return;
+    if (currentTurn!==humanPlayer) return;
+    board[i]=humanPlayer;
+    currentTurn=aiPlayer;
+    renderBoard();
+    setTimeout(()=>aiMove(),300);
+  }
+
+  function aiMove() {
+    if (checkWinner(board)) return;
+    let {move}=minimax([...board],0,true,aiPlayer,humanPlayer);
+    let chosen=move??availableMoves(board)[0];
+    if (chosen===undefined) return;
+    board[chosen]=aiPlayer;
+    currentTurn=humanPlayer;
+    speak(`I placed at position ${chosen+1}`);
+    renderBoard();
+  }
+
+  function speak(msg) {
+    try {
+      let utter=new SpeechSynthesisUtterance(msg);
+      synth.cancel(); synth.speak(utter);
+    } catch(e){}
+  }
+
+  // Voice recognition
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (SpeechRecognition) {
+    recognition = new SpeechRecognition();
+    recognition.lang="en-US";
+    recognition.interimResults=false;
+    recognition.maxAlternatives=1;
+    recognition.onresult=(e)=>{
+      let text=e.results[0][0].transcript.toLowerCase().trim();
+      handleVoice(text);
+    };
+    recognition.onend=()=>{listening=false;voiceBtn.classList.remove("voice-active");};
+  }
+
+  function handleVoice(text) {
+    if (text.includes("reset")) { resetBoard("X"); speak("Game reset. Your turn!"); return; }
+    if (text.includes("i am x")) {humanPlayer="X";aiPlayer="O";speak("Okay, you are X");return;}
+    if (text.includes("i am o")) {humanPlayer="O";aiPlayer="X";speak("Okay, you are O");return;}
+    let pos=parsePos(text);
+    if (pos!==null) {
+      if (currentTurn!==humanPlayer) {speak("It's not your turn yet");return;}
+      if (board[pos]) {speak("That spot is already taken");return;}
+      humanMove(pos); speak("Placed at position "+(pos+1)); return;
+    }
+    speak("Sorry, I didn't understand. Say a number 1 to 9 or a position like top left.");
+  }
+
+  function parsePos(text) {
+    let words=text.split(/\s+/);
+    for (let w of words) {
+      let n=parseInt(w.replace(/[^0-9]/g,""),10);
+      if (!isNaN(n)&&n>=1&&n<=9) return n-1;
+    }
+    const map={
+      "top left":0,"top middle":1,"top center":1,"top right":2,
+      "middle left":3,"center left":3,"middle":4,"center":4,
+      "middle center":4,"middle right":5,"center right":5,
+      "bottom left":6,"bottom middle":7,"bottom center":7,"bottom right":8
+    };
+    for (let k in map) if (text.includes(k)) return map[k];
+    const single={one:0,two:1,three:2,four:3,five:4,six:5,seven:6,eight:7,nine:8};
+    for (let w of words) if (single[w]!==undefined) return single[w];
+    return null;
+  }
+
+  // Listeners
+  resetBtn.onclick=()=>resetBoard("X");
+  voiceBtn.onclick=()=>{
+    if (!recognition) {alert("Voice not supported. Use Chrome HTTPS");return;}
+    try{recognition.start();listening=true;voiceBtn.classList.add("voice-active");}catch(e){}
+  };
+  stopBtn.onclick=()=>{ if (recognition) recognition.stop(); listening=false; voiceBtn.classList.remove("voice-active"); };
+  document.querySelectorAll("input[name=player]").forEach(r=>{
+    r.onchange=()=>{humanPlayer=r.value;aiPlayer=humanPlayer==="X"?"O":"X";};
+  });
+
+  renderBoard();
+</script>
+</body>
+</html>
